@@ -1,0 +1,32 @@
+#cloud-config
+package_update: true
+packages:
+  - haproxy
+
+write_files:
+  - path: /etc/haproxy/haproxy.cfg
+    permissions: '0644'
+    content: |
+      global
+          log /dev/log local0
+          maxconn 4096
+
+      defaults
+          log     global
+          mode    http
+          timeout connect 5s
+          timeout client  50s
+          timeout server  50s
+
+      frontend http_front
+          bind *:80
+          default_backend multicloud_backend
+
+      backend multicloud_backend
+          balance roundrobin
+          server aws   ${AWS_FRONTEND_IP}:80   check
+          server azure ${AZURE_FRONTEND_IP}:80 check
+
+runcmd:
+  - systemctl restart haproxy
+  - systemctl enable haproxy

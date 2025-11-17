@@ -1,0 +1,101 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - nginx
+  - jq
+  - curl
+
+write_files:
+  - path: /usr/local/bin/update_html.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+
+      # Request IMDSv2 Token
+      TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" \
+        -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+
+      META(){
+        curl -s -H "X-aws-ec2-metadata-token: $TOKEN" \
+        "http://169.254.169.254/latest/meta-data/$1"
+      }
+
+      # AWS Metadata
+      INSTANCE_ID=$(META instance-id)
+      INSTANCE_TYPE=$(META instance-type)
+      AMI_ID=$(META ami-id)
+      PRIV_IP=$(META local-ipv4)
+      PUB_IP=$(META public-ipv4)
+      REGION=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" \
+        http://169.254.169.254/latest/dynamic/instance-identity/document | jq -r .region)
+      AZ=$(META placement/availability-zone)
+      HOST=$(hostname)
+
+      # System info
+      KERNEL=$(uname -r)
+      CPU=$(lscpu | grep "Model name" | sed 's/Model name:[ ]*//')
+      CORES=$(nproc)
+
+      MEM_TOTAL=$(awk '/MemTotal/ {print $2/1024 " MB"}' /proc/meminfo)
+      MEM_AVAIL=$(awk '/MemAvailable/ {print $2/1024 " MB"}' /proc/meminfo)
+
+      DISK_TOTAL=$(df -h / | awk 'NR==2 {print $2}')
+      DISK_USED=$(df -h / | awk 'NR==2 {print $3}')
+      DISK_AVAIL=$(df -h / | awk 'NR==2 {print $4}')
+
+      cat <<EOF > /var/www/html/index.html
+      <html>
+      <head>
+        <meta http-equiv="refresh" content="10">
+        <title>AWS EC2 Metadata Dashboard</title>
+        <style>
+          body { font-family: Arial; max-width: 900px; margin: auto; padding: 20px; }
+          h1 { color: #FF9900; }
+          .box { border:1px solid #ddd; padding:15px; margin:15px 0; border-radius:8px; background:#fafafa; }
+        </style>
+      </head>
+      <body>
+
+      <h1>AWS EC2 Metadata Dashboard</h1>
+
+      <div class="box">
+        <h2>General</h2>
+        <p><b>Hostname:</b> $HOST</p>
+        <p><b>Instance ID:</b> $INSTANCE_ID</p>
+        <p><b>Instance Type:</b> $INSTANCE_TYPE</p>
+        <p><b>AMI ID:</b> $AMI_ID</p>
+      </div>
+
+      <div class="box">
+        <h2>Location</h2>
+        <p><b>Region:</b> $REGION</p>
+        <p><b>Availability Zone:</b> $AZ</p>
+      </div>
+
+      <div class="box">
+        <h2>IP Information</h2>
+        <p><b>Private IP:</b> $PRIV_IP</p>
+        <p><b>Public IP:</b> $PUB_IP</p>
+      </div>
+
+      <div class="box">
+        <h2>System Info</h2>
+        <p><b>CPU:</b> $CPU</p>
+        <p><b>Cores:</b> $CORES</p>
+        <p><b>Kernel:</b> $KERNEL</p>
+        <p><b>Memory Total:</b> $MEM_TOTAL</p>
+        <p><b>Memory Available:</b> $MEM_AVAIL</p>
+        <p><b>Disk Total:</b> $DISK_TOTAL</p>
+        <p><b>Disk Used:</b> $DISK_USED</p>
+        <p><b>Disk Free:</b> $DISK_AVAIL</p>
+      </div>
+
+      </body>
+      </html>
+      EOF
+
+runcmd:
+  - [ bash, /usr/local/bin/update_html.sh ]
+  - systemctl restart nginx
+  - systemctl enable nginx

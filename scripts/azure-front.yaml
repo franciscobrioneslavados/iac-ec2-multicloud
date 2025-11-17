@@ -1,0 +1,99 @@
+#cloud-config 
+package_upgrade: true
+packages:
+  - nginx
+  - jq
+  - curl
+
+write_files:
+  - path: /usr/local/bin/update_html.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+
+      META=$(curl -s -H "Metadata:true" \
+        "http://169.254.169.254/metadata/instance?api-version=2021-02-01")
+
+      # Azure metadata
+      VM_NAME=$(echo $META | jq -r '.compute.name')
+      VM_ID=$(echo $META | jq -r '.compute.vmId')
+      VM_SIZE=$(echo $META | jq -r '.compute.vmSize')
+      LOCATION=$(echo $META | jq -r '.compute.location')
+      RG=$(echo $META | jq -r '.compute.resourceGroupName')
+      SUB_ID=$(echo $META | jq -r '.compute.subscriptionId')
+      PRIV_IP=$(echo $META | jq -r '.network.interface[0].ipv4.ipAddress[0].privateIpAddress')
+      FD=$(echo $META | jq -r '.compute.platformFaultDomain')
+      UD=$(echo $META | jq -r '.compute.platformUpdateDomain')
+
+      # Public IP external
+      PUB_IP=$(curl -s ifconfig.me || echo "Unavailable")
+
+      # System information
+      HOST=$(hostname)
+      KERNEL=$(uname -r)
+      CPU=$(lscpu | grep "Model name" | sed 's/Model name:[ ]*//')
+      CORES=$(nproc)
+      MEM_TOTAL=$(awk '/MemTotal/ {print $2/1024 " MB"}' /proc/meminfo)
+      MEM_AVAIL=$(awk '/MemAvailable/ {print $2/1024 " MB"}' /proc/meminfo)
+      DISK_TOTAL=$(df -h / | awk 'NR==2 {print $2}')
+      DISK_USED=$(df -h / | awk 'NR==2 {print $3}')
+      DISK_AVAIL=$(df -h / | awk 'NR==2 {print $4}')
+
+      cat <<EOF > /var/www/html/index.html
+      <html>
+      <head>
+        <meta http-equiv="refresh" content="10">
+        <title>Azure VM Info</title>
+        <style>
+          body { font-family: Arial; max-width: 900px; margin: auto; padding: 20px; }
+          h1 { color: #0078D4; }
+          .box { border:1px solid #ddd; padding:15px; margin:15px 0; border-radius:8px; background:#fafafa; }
+        </style>
+      </head>
+      <body>
+
+      <h1>Azure VM Metadata Dashboard</h1>
+
+      <div class="box">
+        <h2>General</h2>
+        <p><b>Hostname:</b> $HOST</p>
+        <p><b>VM Name:</b> $VM_NAME</p>
+        <p><b>VM ID:</b> $VM_ID</p>
+        <p><b>Location:</b> $LOCATION</p>
+        <p><b>Size:</b> $VM_SIZE</p>
+      </div>
+
+      <div class="box">
+        <h2>IP Information</h2>
+        <p><b>Private IP:</b> $PRIV_IP</p>
+        <p><b>Public IP:</b> $PUB_IP</p>
+      </div>
+
+      <div class="box">
+        <h2>Azure Platform</h2>
+        <p><b>Resource Group:</b> $RG</p>
+        <p><b>Subscription ID:</b> $SUB_ID</p>
+        <p><b>Fault Domain:</b> $FD</p>
+        <p><b>Update Domain:</b> $UD</p>
+      </div>
+
+      <div class="box">
+        <h2>System Info</h2>
+        <p><b>CPU:</b> $CPU</p>
+        <p><b>Cores:</b> $CORES</p>
+        <p><b>Kernel:</b> $KERNEL</p>
+        <p><b>Memory Total:</b> $MEM_TOTAL</p>
+        <p><b>Memory Available:</b> $MEM_AVAIL</p>
+        <p><b>Disk Total:</b> $DISK_TOTAL</p>
+        <p><b>Disk Used:</b> $DISK_USED</p>
+        <p><b>Disk Free:</b> $DISK_AVAIL</p>
+      </div>
+
+      </body>
+      </html>
+      EOF
+
+runcmd:
+  - [ bash, /usr/local/bin/update_html.sh ]
+  - systemctl restart nginx
+  - systemctl enable nginx
