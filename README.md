@@ -17,6 +17,10 @@ Todo el aprovisionamiento inicial de cada VM se realiza mediante **Cloud-Init**,
 - Manejo de llaves SSH automatizado.
 - **Makefile** para simplificar todos los comandos.
 
+## Diagrama
+<img width="372" height="464" alt="image" src="https://github.com/user-attachments/assets/82ed8cff-ab9e-4290-ac0c-69107baf6c88" />
+
+
 ## Cómo desplegar la infraestructura
 
 ### Init
