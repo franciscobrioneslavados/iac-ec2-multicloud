@@ -16,6 +16,7 @@ crash.*.log
 
 # Saved plan files
 *.tfplan*
+../../tfplan
 
 # Override files (often for local development and not meant for version control)
 override.tf
